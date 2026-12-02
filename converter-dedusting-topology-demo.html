@@ -347,7 +347,11 @@
     if(f.key === 'FAULT'){
       f.decel = true;
       f.speed = Math.max(0, f.speed - 320);
-      if(f.speed === 0 && d.high === 0){ f.key = 'STOP'; f.faultAt = null; f.decel = false; }
+      // 故障源撤销后即可复位；不再要求"所有服务转炉都停吹"（共用系统几乎不可能满足）
+      var sourceCleared = !faultInjected(sys.id);
+      if(f.speed === 0 && (sourceCleared || d.high === 0)){
+        f.key = 'STOP'; f.faultAt = null; f.decel = false;
+      }
       return;
     }
 
@@ -809,6 +813,21 @@
     });
   }
 
+  // 按当前转炉需求把风机同步到稳态：用于重置与场景切换，避免继承上一场景的故障/停机
+  function syncFansToDemand(){
+    SYSTEMS.forEach(function(s){
+      var d = demandFor(s);
+      var key = 'STOP', speed = 0;
+      if(d.demand === 'high'){ key = 'RUN'; speed = 1200; }
+      else if(d.demand === 'pre'){ key = 'START'; speed = 840; }
+      else if(d.demand === 'low'){ key = 'LOW'; speed = 520; }
+      S.fans[s.id] = {
+        key:key, speed:speed, demand:d, high:d.high, idleCnt:d.idle,
+        idleSec:0, delayCnt:0, faultAt:null, decel:false
+      };
+    });
+  }
+
   // 统一同步暂停状态与按钮外观，避免重置/注入后画面静止
   function setPaused(v){
     S.paused = v;
@@ -836,6 +855,8 @@
     var wasPaused = S.paused;
     if(wasPaused) setPaused(false); // 注入场景时自动恢复运行，否则按钮看起来"没反应"
     S.mode = key;
+    syncFansToDemand(); // 从稳态进入新场景，不继承上一场景的故障/停机残留
+    S.alarms = []; S.alarmKeys = {}; S.ruleHits = {}; // 清掉上一场景的告警，避免"点正常联动还有报警"
     ['normal','ogDelay','ogFault','overload','terFault'].forEach(function(k){
       var btn = $('btn'+k.charAt(0).toUpperCase()+k.slice(1));
       if(btn) btn.classList.remove('active');
@@ -861,6 +882,7 @@
     }
     S.alarms.unshift({time:nowStr(), level:'info',
       msg:'已注入场景：'+(active ? active.textContent : key) + (wasPaused ? '（已自动恢复运行）' : '')});
+    renderAll(); // 立即刷新告警/拓扑/矩阵，避免点击后旧告警还挂一秒
   }
 
   function reset(){
@@ -870,18 +892,7 @@
     S.focus = {type:'sys', id:'OG-A'}; // 默认展示共用系统的一对多比对
     var ph = effectivePhases();
     CONVERTERS.forEach(function(c){ S.conv[c.id] = convStateAt(0, ph[c.id]); });
-    SYSTEMS.forEach(function(s){
-      // 按当前转炉需求初始化，避免冷启动瞬间把真实的"已在吹炼"误判为预启动缺失
-      var d = demandFor(s);
-      var key = 'STOP', speed = 0;
-      if(d.demand === 'high'){ key = 'RUN'; speed = 1200; }
-      else if(d.demand === 'pre'){ key = 'START'; speed = 840; }
-      else if(d.demand === 'low'){ key = 'LOW'; speed = 520; }
-      S.fans[s.id] = {
-        key:key, speed:speed,
-        demand:d, high:d.high, idleCnt:d.idle, idleSec:0, delayCnt:0, faultAt:null, decel:false
-      };
-    });
+    syncFansToDemand(); // 按当前需求进入稳态，避免冷启动把"已在吹炼"误判为预启动缺失
     renderAll();
   }
 
