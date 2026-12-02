@@ -700,19 +700,21 @@
     parts.push('<line x1="'+nowX.toFixed(2)+'" y1="14" x2="'+nowX.toFixed(2)+'" y2="'+(lastJudgeY+JUDGE_H+2)+'" stroke="#2563eb" stroke-width="2"/>');
 
     // 状态文字：按连续相同状态聚合，仅在段宽足够时绘制
+    // 注意：flush 必须取「当前段」的 key 作为标签，不能取触发切换的新状态
     rows.forEach(function(r, ri){
       var ty = firstY + ri*ROW_H;
-      var start = -1, key = null, j;
-      for(j=0;j<=h.length;j++){
+      var dict = r.kind === 'conv' ? CONV : FAN;
+      if(!h.length) return;
+      var start = 0;
+      var key = r.kind === 'conv' ? h[0].conv[r.id] : h[0].sys[r.id];
+      function flush(end){
+        if(end - start < 6 || !dict[key]) return;
+        var cx = LABEL + (offset + start + (end-start)/2)*segW;
+        parts.push('<text x="'+cx.toFixed(2)+'" y="'+(ty+18)+'" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600">'+dict[key].label+'</text>');
+      }
+      for(var j=1;j<=h.length;j++){
         var k = j < h.length ? (r.kind === 'conv' ? h[j].conv[r.id] : h[j].sys[r.id]) : null;
-        if(j === h.length || k !== key){
-          var dict = r.kind === 'conv' ? CONV : FAN;
-          if(start >= 0 && j-start >= 6 && dict[k]){
-            var cx = LABEL + (offset + start + (j-start)/2)*segW;
-            parts.push('<text x="'+cx.toFixed(2)+'" y="'+(ty+18)+'" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600">'+dict[k].label+'</text>');
-          }
-          start = j; key = k;
-        }
+        if(k !== key){ flush(j); start = j; key = k; }
       }
     });
 
