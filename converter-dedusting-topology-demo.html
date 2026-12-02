@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>本钢板材 · 多转炉 × 多级除尘 联动比对看板</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --card:#ffffff; --line:#e3e8f0; --text:#1f2937; --muted:#6b7280;
+    --accent:#2563eb; --accent-soft:#eff6ff;
+    --idle:#94a3b8; --charge:#f59e0b; --blow:#ef4444; --tap:#8b5cf6;
+    --stop:#94a3b8; --start:#3b82f6; --run:#22c55e; --low:#0ea5e9; --fault:#dc2626;
+    --l1:#2563eb; --l2:#7c3aed; --l3:#0d9488;
+    --ok:#16a34a; --warn:#f59e0b; --alarm:#dc2626;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;
+    background:var(--bg); color:var(--text); padding:16px; min-height:100vh;
+  }
+  .header{
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:13px 18px; margin-bottom:12px; box-shadow:0 1px 3px rgba(16,24,40,.04);
+  }
+  .header h1{font-size:17px; font-weight:700; letter-spacing:.3px}
+  .header h1 span{color:var(--accent)}
+  .header-meta{display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12px; color:var(--muted)}
+  .clock{font-variant-numeric:tabular-nums; font-weight:600; color:var(--text)}
+  .pill{padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600}
+  .pill.ok{background:#dcfce7;color:#166534}
+  .pill.warn{background:#fef3c7;color:#92400e}
+  .pill.alarm{background:#fee2e2;color:#991b1b}
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:14px 16px; box-shadow:0 1px 3px rgba(16,24,40,.04);
+  }
+  .card-title{
+    font-size:12px; font-weight:700; color:var(--muted);
+    text-transform:uppercase; letter-spacing:.8px; margin-bottom:10px;
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .badge{font-size:11px; font-weight:600; padding:3px 8px; border-radius:6px; background:#f1f5f9;color:#475569}
+  .badge.alarm{background:#fee2e2;color:#991b1b}
+  .badge.warn{background:#fef3c7;color:#92400e}
+
+  /* 拓扑图 */
+  svg.topo{width:100%; height:470px; display:block}
+  .topo-node{cursor:pointer}
+  .topo-node:hover rect.node-box{stroke-width:2.5}
+  .topo-link{fill:none;stroke-width:1.4;opacity:.28;transition:opacity .15s,stroke-width .15s}
+  .topo-link:hover{opacity:.95;stroke-width:3}
+  .topo-link.hot{opacity:.85;stroke-width:2.6}
+
+  /* 转炉卡片 */
+  .conv-cards{display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px; margin-bottom:12px}
+  .conv-mini{
+    border:1px solid var(--line); border-radius:10px; padding:10px; cursor:pointer;
+    background:#fafbfc; transition:.15s; min-width:0;
+  }
+  .conv-mini:hover{border-color:var(--accent)}
+  .conv-mini.focus{border-color:var(--accent);background:var(--accent-soft)}
+  .conv-mini .name{font-size:12px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+  .conv-mini .st{font-size:20px;font-weight:800;line-height:1.3;margin-top:4px}
+  .conv-mini .sb{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .conv-mini .meta{font-size:10px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+
+  /* 主体两栏 */
+  .main-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;margin-bottom:12px}
+  table{width:100%;border-collapse:collapse;font-size:11px}
+  th,td{padding:6px 7px;text-align:left;border-bottom:1px solid var(--line)}
+  th{font-weight:700;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.4px;position:sticky;top:0;background:var(--card);z-index:1}
+  tr{cursor:pointer}
+  tbody tr:hover{background:#f8fafc}
+  tbody tr.focus{background:var(--accent-soft)}
+  .tag{display:inline-block;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:600;color:#fff}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:0}
+  .muted{color:#94a3b8}
+  .scroll{max-height:330px;overflow-y:auto}
+  .matrix td{text-align:center;font-size:10px;padding:7px 4px}
+  .matrix th{text-align:center}
+  .cell{border-radius:5px;padding:4px 2px;font-weight:600;line-height:1.35}
+  .cell.alarm{background:#fee2e2;color:#991b1b}
+  .cell.warn{background:#fef3c7;color:#92400e}
+  .cell.ok{background:#f0fdf4;color:#166534}
+  .cell.none{background:#f8fafc;color:#cbd5e1}
+
+  /* 底部 */
+  .bottom{display:grid;grid-template-columns:1.5fr 1fr;gap:12px}
+  svg.timeline{width:100%;display:block}
+  .legend{display:flex;flex-wrap:wrap;gap:9px;margin-top:6px;font-size:10px;color:var(--muted)}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:3px;vertical-align:-1px}
+  .alarm-list{max-height:235px;overflow-y:auto}
+  .alarm-row{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-bottom:1px solid var(--line);font-size:11px;line-height:1.5}
+  .alarm-row:last-child{border-bottom:none}
+  .alarm-row .t{color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+  .alarm-row .lv{font-weight:700;flex:none;width:28px}
+  .alarm-row .lv.alarm{color:var(--alarm)}
+  .alarm-row .lv.warn{color:var(--warn)}
+  .alarm-row .lv.info{color:var(--accent)}
+  .empty{font-size:11px;color:var(--muted);padding:16px;text-align:center}
+
+  /* 控制 */
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+  button{
+    font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;
+    padding:7px 11px;border-radius:7px;border:1px solid var(--line);
+    background:#fff;color:var(--text);transition:.15s;
+  }
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button:active{transform:translateY(1px);box-shadow:inset 0 1px 3px rgba(16,24,40,.12)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{background:#1d4ed8;color:#fff}
+  button.danger{border-color:#fecaca;color:#991b1b;background:#fef2f2}
+  button.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+  .mode-note{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6}
+  .mode-note b{color:var(--text)}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>本钢板材 · <span>多转炉 × 多级除尘</span> 状态联动比对看板</h1>
+  <div class="header-meta">
+    <span>6 座转炉 · 11 套除尘系统 · 1 Hz 模拟</span>
+    <span class="clock" id="clock">--:--:--</span>
+    <span class="pill ok" id="globalStatus">联动正常</span>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:12px">
+  <div class="card-title">01 / 厂区除尘拓扑 <span class="badge" id="topoBadge">点击节点切换下方时间轴对象</span></div>
+  <svg class="topo" id="topoSvg" viewBox="0 0 1200 470" preserveAspectRatio="xMidYMid meet"></svg>
+  <div class="legend">
+    <span><i style="background:var(--l1)"></i>L1 一次除尘（OG）</span>
+    <span><i style="background:var(--l2)"></i>L2 二次除尘</span>
+    <span><i style="background:var(--l3)"></i>L3 三次除尘（4/5/6# 新建）</span>
+    <span><i style="background:var(--alarm)"></i>异常链路</span>
+  </div>
+</div>
+
+<div class="conv-cards" id="convCards"></div>
+
+<div class="main-grid">
+  <div class="card">
+    <div class="card-title">02 / 转炉 ↔ 除尘层级 联动矩阵 <span class="badge" id="matrixBadge">6 炉 × 3 层级</span></div>
+    <div class="scroll">
+      <table class="matrix">
+        <thead><tr><th>转炉</th><th>L1 一次（OG）</th><th>L2 二次</th><th>L3 三次</th></tr></thead>
+        <tbody id="matrixBody"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">03 / 除尘风机运行状态 <span class="badge" id="fanBadge">11 套</span></div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>系统</th><th>层级</th><th>服务转炉</th><th>状态</th><th>转速</th><th>判定</th></tr></thead>
+        <tbody id="fanBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="bottom">
+  <div class="card">
+    <div class="card-title">04 / 时序联动比对 <span class="badge" id="focusBadge">默认：OG-A ↔ 2#/3#/7# 同步比对</span></div>
+    <svg class="timeline" id="timeline" viewBox="0 0 1000 220" preserveAspectRatio="none"></svg>
+    <div class="legend">
+      <span><i style="background:var(--idle)"></i>待机/停机</span>
+      <span><i style="background:var(--charge)"></i>装料</span>
+      <span><i style="background:var(--blow)"></i>吹炼</span>
+      <span><i style="background:var(--tap)"></i>出钢</span>
+      <span><i style="background:var(--start)"></i>启动中</span>
+      <span><i style="background:var(--run)"></i>高速运行</span>
+      <span><i style="background:var(--low)"></i>低速运行</span>
+      <span><i style="background:var(--fault)"></i>故障</span>
+      <span><i style="background:var(--alarm)"></i>联动异常</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">05 / 联动告警事件 <span class="badge" id="alarmCount">0 条</span></div>
+    <div class="alarm-list" id="alarmList"><div class="empty">暂无告警事件</div></div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:12px">
+  <div class="card-title">06 / 场景注入与规则说明</div>
+  <div class="controls">
+    <button class="primary" id="btnPause">暂停</button>
+    <button id="btnReset">重置</button>
+    <button id="btnNormal" class="active">正常联动</button>
+    <button id="btnOgDelay" class="danger">注入：OG共用延迟</button>
+    <button id="btnOgFault" class="danger">注入：OG共用故障</button>
+    <button id="btnOverload" class="danger">注入：三炉并发超限</button>
+    <button id="btnTerFault" class="danger">注入：三次除尘故障</button>
+  </div>
+  <div class="mode-note" id="modeNote"></div>
+  <div class="mode-note">
+    <b>规则：</b>
+    R1 吹炼前风机预启动 ·
+    R2 吹炼/出钢期间持续高速运行 ·
+    R3 运行转速阈值（L1≥1100 / L2·L3≥900 rpm） ·
+    R4 故障闭锁 ·
+    R5 全待机空转 ·
+    R6 延时停机超时 ·
+    R7 共用系统并发超出设计上限。<br>
+    <b>现场映射：</b>
+    converter.{2..7}.status / og.{A,4,5,6}.status,speed_rpm /
+    secondary.{2..7}.status,speed_rpm / tertiary.A.status,speed_rpm
+    —— 层级与服务关系按点表配置，画面层无需改动。
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  // ---------- 基础配置（贴本钢板材现场拓扑） ----------
+  var HISTORY_MAX = 120;
+  var TICK_MS = 1000;
+  var CYCLE = 57; // 待机8 + 装料12 + 吹炼25 + 出钢12
+
+  var CONVERTERS = [
+    {id:'C2', short:'2#', name:'2#转炉', phase:0},
+    {id:'C3', short:'3#', name:'3#转炉', phase:19},
+    {id:'C4', short:'4#', name:'4#转炉', phase:9},
+    {id:'C5', short:'5#', name:'5#转炉', phase:28},
+    {id:'C6', short:'6#', name:'6#转炉', phase:47},
+    {id:'C7', short:'7#', name:'7#转炉', phase:38}
+  ];
+  var CV_BY_ID = {};
+  CONVERTERS.forEach(function(c){ CV_BY_ID[c.id] = c; });
+
+  var SYSTEMS = [
+    // L1 一次除尘：2#/3#/7# 共用 OG（2023 提标改造），4/5/6# 各独立一套
+    {id:'OG-A',  name:'2/3/7# OG一次', level:1, shared:true,  serves:['C2','C3','C7'], maxActive:2},
+    {id:'OG-4',  name:'4# 一次除尘',   level:1, shared:false, serves:['C4'],          maxActive:1},
+    {id:'OG-5',  name:'5# 一次除尘',   level:1, shared:false, serves:['C5'],          maxActive:1},
+    {id:'OG-6',  name:'6# 一次除尘',   level:1, shared:false, serves:['C6'],          maxActive:1},
+    // L2 二次除尘：按炉配置
+    {id:'SEC-2', name:'2# 二次除尘',   level:2, shared:false, serves:['C2'],          maxActive:1},
+    {id:'SEC-3', name:'3# 二次除尘',   level:2, shared:false, serves:['C3'],          maxActive:1},
+    {id:'SEC-4', name:'4# 二次除尘',   level:2, shared:false, serves:['C4'],          maxActive:1},
+    {id:'SEC-5', name:'5# 二次除尘',   level:2, shared:false, serves:['C5'],          maxActive:1},
+    {id:'SEC-6', name:'6# 二次除尘',   level:2, shared:false, serves:['C6'],          maxActive:1},
+    {id:'SEC-7', name:'7# 二次除尘',   level:2, shared:false, serves:['C7'],          maxActive:1},
+    // L3 三次除尘：仅 4/5/6# 配置，共用一套滤筒除尘（2023 新建）
+    {id:'TER-A', name:'4/5/6# 三次',   level:3, shared:true,  serves:['C4','C5','C6'], maxActive:3}
+  ];
+  var SYS_BY_ID = {};
+  SYSTEMS.forEach(function(s){ SYS_BY_ID[s.id] = s; });
+
+  var CONV = {
+    IDLE:   {label:'待机', color:'#94a3b8', sub:'等待装料指令'},
+    CHARGE: {label:'装料', color:'#f59e0b', sub:'废钢 / 铁水装入'},
+    BLOW:   {label:'吹炼', color:'#ef4444', sub:'氧气顶吹 · 需除尘'},
+    TAP:    {label:'出钢', color:'#8b5cf6', sub:'钢水转运 · 持续除尘'}
+  };
+  var FAN = {
+    STOP:  {label:'停机', color:'#94a3b8'},
+    START: {label:'启动中', color:'#3b82f6'},
+    RUN:   {label:'高速', color:'#22c55e'},
+    LOW:   {label:'低速', color:'#0ea5e9'},
+    FAULT: {label:'故障', color:'#dc2626'}
+  };
+  var LEVEL = {1:'L1 一次', 2:'L2 二次', 3:'L3 三次'};
+  var LEVEL_COLOR = {1:'#2563eb', 2:'#7c3aed', 3:'#0d9488'};
+
+  var MODES = {
+    normal:   {note:'当前模式：<b>正常联动</b> — 各转炉相位错开；OG共用系统最多同时服务 2 炉；三次除尘常开低速、有活跃炉时升高速。'},
+    ogDelay:  {note:'当前模式：<b>OG共用延迟</b> — 2/3/7# 共用一次除尘在正常需求下延迟 6 s 启动，将触发 R1 + R2（影响 3 座转炉）。'},
+    ogFault:  {note:'当前模式：<b>OG共用故障</b> — 2/3/7# 共用一次除尘跳闸，三座转炉同时失去一次除尘，将触发 R2 + R4。'},
+    overload: {note:'当前模式：<b>三炉并发超限</b> — 2#/3#/7# 相位对齐同时吹炼，OG共用系统并发 3 炉超过设计上限 2 炉，将触发 R7。'},
+    terFault: {note:'当前模式：<b>三次除尘故障</b> — 4/5/6# 共用三次除尘故障，三座转炉厂房环境除尘中断，将触发 R4。'}
+  };
+
+  // ---------- 状态 ----------
+  var S = {
+    tick:0, mode:'normal', paused:false,
+    conv:{}, fans:{}, ruleHits:{},
+    alarms:[], alarmKeys:{}, history:[], focus:{type:'conv', id:'C2'}
+  };
+
+  var $ = function(id){ return document.getElementById(id); };
+  function pad(n){ return n < 10 ? '0'+n : ''+n; }
+  function nowStr(){
+    var d = new Date();
+    return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
+  }
+  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  // 由 tick+相位推导转炉状态（确定性好复现）
+  function convStateAt(tick, phase){
+    var t = ((tick + phase) % CYCLE + CYCLE) % CYCLE;
+    if(t < 8)  return {key:'IDLE',   elapsed:t,     remain:8-t};
+    if(t < 20) return {key:'CHARGE', elapsed:t-8,   remain:20-t};
+    if(t < 45) return {key:'BLOW',   elapsed:t-20,  remain:45-t};
+    return             {key:'TAP',    elapsed:t-45,  remain:57-t};
+  }
+
+  // ---------- 需求计算：专属 1:1 与共用 N:1 的核心 ----------
+  function demandFor(sys){
+    var high = 0, work = 0, pre = 0, idle = 0;
+    sys.serves.forEach(function(cid){
+      var st = S.conv[cid];
+      if(st.key === 'BLOW' || st.key === 'TAP'){ high++; work++; }
+      else if(st.key === 'CHARGE'){
+        work++;
+        if(st.remain <= 8) pre++; // 装料后半段预启动，覆盖共用系统的多炉交错
+      } else { idle++; }
+    });
+    var demand;
+    if(sys.level === 1){
+      demand = high > 0 ? 'high' : (pre > 0 ? 'pre' : 'off');
+    } else if(sys.level === 2){
+      demand = (high > 0 || work > 0) ? 'high' : 'off';
+    } else {
+      demand = high > 0 ? 'high' : 'low'; // 环境除尘常开低速
+    }
+    return {demand:demand, high:high, work:work, pre:pre, idle:idle};
+  }
+
+  function faultInjected(id){
+    return (S.mode === 'ogFault' && id === 'OG-A') ||
+           (S.mode === 'terFault' && id === 'TER-A');
+  }
+  function delayTicks(id){ return (S.mode === 'ogDelay' && id === 'OG-A') ? 6 : 0; }
+
+  function effectivePhases(){
+    var ph = {};
+    CONVERTERS.forEach(function(c){ ph[c.id] = c.phase; });
+    if(S.mode === 'overload'){ ph.C2 = 0; ph.C3 = 0; ph.C7 = 0; }
+    return ph;
+  }
+
+  // ---------- 风机状态机（高低速 + 故障 + 延时） ----------
+  function stepSystem(sys){
+    var f = S.fans[sys.id];
+    var d = demandFor(sys);
+    f.demand = d; f.high = d.high; f.idleCnt = d.idle;
+
+    if(faultInjected(sys.id) && d.high > 0 && f.key !== 'FAULT'){
+      f.key = 'FAULT'; f.faultAt = S.tick;
+    }
+
+    if(f.key === 'FAULT'){
+      f.decel = true;
+      f.speed = Math.max(0, f.speed - 320);
+      if(f.speed === 0 && d.high === 0){ f.key = 'STOP'; f.faultAt = null; f.decel = false; }
+      return;
+    }
+
+    var delay = delayTicks(sys.id);
+    if(delay > 0 && f.key === 'STOP'){
+      // 延迟故障：预启动也被抑制，高需求出现后再等 delay 秒才允许启动
+      if(d.demand === 'pre') return;
+      if(d.demand === 'high'){
+        f.delayCnt = (f.delayCnt || 0) + 1;
+        if(f.delayCnt <= delay) return;
+      }
+    }
+    f.delayCnt = 0;
+
+    if(f.key === 'STOP'){
+      if(d.demand === 'high' || d.demand === 'pre' || d.demand === 'low'){
+        f.key = 'START'; f.decel = false;
+      }
+    } else if(f.key === 'START'){
+      var target = d.demand === 'low' ? 520 : 1200;
+      f.speed = Math.min(target, f.speed + 420);
+      if(f.speed >= target - 20) f.key = (d.demand === 'low' ? 'LOW' : 'RUN');
+    } else if(f.key === 'RUN'){
+      if(d.demand === 'low' || d.demand === 'off'){
+        // 降速过渡期不按高速阈值判转速不足（R3）
+        f.decel = true;
+        var floor = d.demand === 'low' ? 520 : 0;
+        f.speed = Math.max(floor, f.speed - 400);
+        if(d.demand === 'low' && f.speed <= 540){ f.key = 'LOW'; f.decel = false; }
+        else if(d.demand === 'off' && f.speed === 0){ f.key = 'STOP'; f.decel = false; }
+      } else {
+        f.decel = false;
+        f.speed = 1180 + Math.round(Math.random()*50);
+      }
+    } else if(f.key === 'LOW'){
+      if(d.demand === 'high' || d.demand === 'pre'){
+        f.decel = false;
+        f.speed = Math.min(1200, f.speed + 420);
+        if(f.speed >= 1150) f.key = 'RUN';
+      } else if(d.demand === 'off'){
+        f.decel = true;
+        f.speed = Math.max(0, f.speed - 380);
+        if(f.speed === 0){ f.key = 'STOP'; f.decel = false; }
+      } else {
+        f.decel = false;
+        f.speed = 500 + Math.round(Math.random()*30);
+      }
+    }
+  }
+
+  // ---------- 规则引擎：按系统评估，覆盖 1:1 与 N:1 ----------
+  function evaluateRules(sys){
+    var hits = {};
+    var f = S.fans[sys.id];
+    var d = f.demand;
+    function hit(k, lv, msg){ hits[k] = {level:lv, msg:msg}; }
+
+    // R1 吹炼前预启动：仅一次/二次除尘适用；三次除尘为常开环境除尘，不要求预升速
+    if(sys.level <= 2){
+      sys.serves.forEach(function(cid){
+        var st = S.conv[cid];
+        if(st.key === 'BLOW' && st.elapsed === 1 && f.key !== 'RUN'){
+          hit('R1','alarm','R1 '+CV_BY_ID[cid].short+' 转炉吹炼起始，'+sys.id+' 未进入高速运行');
+        }
+      });
+    }
+    // R2 吹炼/出钢期间须持续高速；L3 允许升速过渡（停机或故障才判异常）
+    var fanBad = sys.level === 3 ? (f.key === 'STOP' || f.key === 'FAULT') : (f.key !== 'RUN');
+    if(d.high > 0 && fanBad){
+      hit('R2','alarm','R2 '+d.high+' 座转炉吹炼/出钢中，'+sys.id+' 当前为 '+FAN[f.key].label);
+    }
+    // R3 转速阈值
+    var minSpeed = sys.level === 1 ? 1100 : 900;
+    if(f.key === 'RUN' && !f.decel && f.speed < minSpeed){
+      hit('R3','warn','R3 '+sys.id+' 高速运行转速 '+f.speed+' rpm < '+minSpeed+' rpm');
+    }
+    // R4 故障闭锁
+    if(f.key === 'FAULT'){
+      hit('R4','alarm','R4 '+sys.id+' 故障，'+sys.serves.length+' 座转炉除尘链路中断');
+    }
+    // 全待机计时（三次除尘常开低速属工艺要求，不参与空转/延时判定）
+    if(sys.level !== 3 && d.idle === sys.serves.length && (f.key === 'RUN' || f.key === 'LOW')){
+      f.idleSec = (f.idleSec || 0) + 1;
+    } else { f.idleSec = 0; }
+    // R5 全待机空转
+    if(f.idleSec > 3){
+      hit('R5','warn','R5 服务转炉全部待机，'+sys.id+' 仍在运行');
+    }
+    // R6 延时停机超时
+    if(f.idleSec > 15){
+      hit('R6','warn','R6 '+sys.id+' 延时停机超时');
+    }
+    // R7 共用系统并发超限
+    if(sys.shared && d.high > sys.maxActive){
+      hit('R7','alarm','R7 '+sys.id+' 并发 '+d.high+' 炉，超出设计上限 '+sys.maxActive+' 炉');
+    }
+    return hits;
+  }
+
+  // 单个「除尘系统 ↔ 转炉」配对的判定：用于时间轴逐行比对，定位共用系统对哪座炉失配
+  function pairLevel(sys, cid){
+    var st = S.conv[cid], f = S.fans[sys.id];
+    var active = st.key === 'BLOW' || st.key === 'TAP';
+    if(active && f.key === 'FAULT') return 'alarm';
+    if(active && f.key !== 'RUN'){
+      // L3 环境除尘允许升速过渡（START 阶段不判失配）
+      if(sys.level === 3 && f.key === 'START') return 'ok';
+      return 'alarm';
+    }
+    if(f.key === 'FAULT') return 'warn';
+    return 'ok';
+  }
+
+  function pushAlarms(sys, hits, stamp){
+    Object.keys(hits).forEach(function(rk){
+      var h = hits[rk];
+      var key = sys.id + '|' + rk;
+      var last = S.alarmKeys[key];
+      if(last !== undefined && S.tick - last < 8) return;
+      S.alarmKeys[key] = S.tick;
+      S.alarms.unshift({time:stamp, level:h.level, msg:'['+sys.id+'] '+h.msg});
+    });
+    if(S.alarms.length > 80) S.alarms.length = 80;
+  }
+
+  function globalLevel(){
+    var lv = 'ok';
+    SYSTEMS.forEach(function(s){
+      var hs = S.ruleHits[s.id] || {};
+      Object.keys(hs).forEach(function(k){
+        if(hs[k].level === 'alarm') lv = 'alarm';
+        else if(hs[k].level === 'warn' && lv !== 'alarm') lv = 'warn';
+      });
+    });
+    return lv;
+  }
+
+  // ---------- 渲染：拓扑 ----------
+  function renderTopology(){
+    var parts = [];
+    var convY = {}, sysY = {};
+    CONVERTERS.forEach(function(c,i){ convY[c.id] = 72 + i*64; });
+    SYSTEMS.forEach(function(s,i){ sysY[s.id] = 34 + i*38; });
+
+    // 层级分组背景
+    [[1,0,4],[2,4,10],[3,10,11]].forEach(function(g){
+      var y1 = sysY[SYSTEMS[g[1]].id] - 10;
+      var y2 = sysY[SYSTEMS[g[2]-1].id] + 30;
+      parts.push('<rect x="766" y="'+y1+'" width="424" height="'+(y2-y1)+'" rx="8" fill="'+LEVEL_COLOR[g[0]]+'" opacity="0.045"/>');
+      parts.push('<text x="778" y="'+(y1+12)+'" font-size="10" font-weight="700" fill="'+LEVEL_COLOR[g[0]]+'">'+LEVEL[g[0]]+'</text>');
+    });
+
+    // 连线（按服务关系，共用系统多条线汇入同一节点）
+    SYSTEMS.forEach(function(s){
+      var color = LEVEL_COLOR[s.level];
+      s.serves.forEach(function(cid){
+        var x1 = 132, y1 = convY[cid] + 21;
+        var x2 = 900, y2 = sysY[s.id] + 13;
+        var hot = (S.focus.type === 'conv' && S.focus.id === cid) ||
+                  (S.focus.type === 'sys' && S.focus.id === s.id);
+        var ab = S.ruleHits[s.id] || {};
+        var bad = Object.keys(ab).some(function(k){ return ab[k].level === 'alarm'; });
+        parts.push('<path class="topo-link'+(hot?' hot':'')+'" d="M'+x1+' '+y1+' C '+(x1+230)+' '+y1+', '+(x2-230)+' '+y2+', '+x2+' '+y2+'" stroke="'+(bad?'#dc2626':color)+'"/>');
+      });
+    });
+
+    // 转炉节点
+    CONVERTERS.forEach(function(c){
+      var st = S.conv[c.id], y = convY[c.id];
+      var focus = S.focus.type === 'conv' && S.focus.id === c.id;
+      parts.push('<g class="topo-node" data-type="conv" data-id="'+c.id+'">');
+      parts.push('<rect class="node-box" x="14" y="'+y+'" width="118" height="42" rx="8" fill="#ffffff" stroke="'+(focus?'#2563eb':'#cbd5e1')+'" stroke-width="'+(focus?'2':'1.2')+'"/>');
+      parts.push('<rect x="14" y="'+y+'" width="4" height="42" rx="2" fill="'+CONV[st.key].color+'"/>');
+      parts.push('<text x="28" y="'+(y+17)+'" font-size="12" font-weight="700" fill="#1f2937">'+c.name+'</text>');
+      parts.push('<text x="28" y="'+(y+32)+'" font-size="11" font-weight="600" fill="'+CONV[st.key].color+'">'+CONV[st.key].label+' · '+(st.key==='BLOW'?st.elapsed+'s':'')+'</text>');
+      parts.push('</g>');
+    });
+
+    // 风机节点
+    SYSTEMS.forEach(function(s){
+      var f = S.fans[s.id], y = sysY[s.id];
+      var hs = S.ruleHits[s.id] || {};
+      var bad = Object.keys(hs).some(function(k){ return hs[k].level === 'alarm'; });
+      var warn = !bad && Object.keys(hs).some(function(k){ return hs[k].level === 'warn'; });
+      var focus = S.focus.type === 'sys' && S.focus.id === s.id;
+      var border = bad ? '#dc2626' : (warn ? '#f59e0b' : (focus ? '#2563eb' : '#cbd5e1'));
+      parts.push('<g class="topo-node" data-type="sys" data-id="'+s.id+'">');
+      parts.push('<rect class="node-box" x="900" y="'+y+'" width="270" height="28" rx="6" fill="#ffffff" stroke="'+border+'" stroke-width="'+(focus||bad?'2':'1.2')+'"/>');
+      parts.push('<rect x="900" y="'+y+'" width="4" height="28" rx="2" fill="'+LEVEL_COLOR[s.level]+'"/>');
+      parts.push('<text x="912" y="'+(y+18)+'" font-size="11" font-weight="700" fill="#1f2937">'+s.id+'</text>');
+      parts.push('<text x="967" y="'+(y+18)+'" font-size="10" fill="#6b7280">'+esc(s.name)+'</text>');
+      parts.push('<circle cx="1146" cy="'+(y+14)+'" r="5" fill="'+FAN[f.key].color+'"/>');
+      parts.push('<text x="1158" y="'+(y+18)+'" font-size="10" font-weight="600" fill="'+FAN[f.key].color+'">'+FAN[f.key].label+'</text>');
+      parts.push('</g>');
+    });
+
+    $('topoSvg').innerHTML = parts.join('');
+    var ab = 0, wb = 0;
+    SYSTEMS.forEach(function(s){
+      var hs = S.ruleHits[s.id] || {};
+      Object.keys(hs).forEach(function(k){
+        if(hs[k].level === 'alarm') ab++;
+        else if(hs[k].level === 'warn') wb++;
+      });
+    });
+    $('topoBadge').textContent = ab ? (ab+' 项严重异常') : (wb ? wb+' 项关注' : '全部链路正常 · 点击节点切换时间轴');
+    $('topoBadge').className = 'badge' + (ab ? ' alarm' : (wb ? ' warn' : ''));
+  }
+
+  // ---------- 渲染：转炉卡片 ----------
+  function renderConverters(){
+    var html = CONVERTERS.map(function(c){
+      var st = S.conv[c.id];
+      var focus = S.focus.type === 'conv' && S.focus.id === c.id;
+      var linked = SYSTEMS.filter(function(s){ return s.serves.indexOf(c.id) >= 0; }).length;
+      return '<div class="conv-mini'+(focus?' focus':'')+'" data-type="conv" data-id="'+c.id+'">'+
+        '<div class="name">'+c.name+'<span style="font-size:10px;color:#94a3b8">'+linked+' 套除尘</span></div>'+
+        '<div class="st" style="color:'+CONV[st.key].color+'">'+CONV[st.key].label+'</div>'+
+        '<div class="sb">'+CONV[st.key].sub+'</div>'+
+        '<div class="meta">阶段 '+st.elapsed+'s · '+(st.key==='BLOW'?'氧气顶吹中':st.key==='TAP'?'出钢中':'等待指令')+'</div>'+
+        '</div>';
+    }).join('');
+    $('convCards').innerHTML = html;
+  }
+
+  // ---------- 渲染：矩阵 ----------
+  function systemsFor(cid, level){
+    return SYSTEMS.filter(function(s){ return s.level === level && s.serves.indexOf(cid) >= 0; });
+  }
+  function renderMatrix(){
+    var html = CONVERTERS.map(function(c){
+      var tds = [1,2,3].map(function(lv){
+        var ss = systemsFor(c.id, lv);
+        if(ss.length === 0) return '<td><div class="cell none">—</div></td>';
+        var parts = ss.map(function(s){
+          var f = S.fans[s.id], hs = S.ruleHits[s.id] || {};
+          var cls = 'ok';
+          Object.keys(hs).forEach(function(k){
+            if(hs[k].level === 'alarm') cls = 'alarm';
+            else if(hs[k].level === 'warn' && cls !== 'alarm') cls = 'warn';
+          });
+          return '<div class="cell '+cls+'" data-type="sys" data-id="'+s.id+'">'+s.id+'<br>'+FAN[f.key].label+'</div>';
+        });
+        return '<td>'+parts.join('')+'</td>';
+      }).join('');
+      return '<tr><th>'+c.name+'</th>'+tds+'</tr>';
+    }).join('');
+    $('matrixBody').innerHTML = html;
+  }
+
+  // ---------- 渲染：系统表 ----------
+  function renderSystems(){
+    var html = SYSTEMS.map(function(s){
+      var f = S.fans[s.id], hs = S.ruleHits[s.id] || {};
+      var keys = Object.keys(hs);
+      var cls = 'ok', txt = '正常';
+      if(keys.length){
+        keys.forEach(function(k){ if(hs[k].level === 'alarm') cls = 'alarm'; });
+        if(cls !== 'alarm') cls = 'warn';
+        txt = keys.join('/');
+      }
+      var focus = S.focus.type === 'sys' && S.focus.id === s.id;
+      var serves = s.serves.map(function(c){ return CV_BY_ID[c].short; }).join('、');
+      return '<tr class="'+(focus?'focus':'')+'" data-type="sys" data-id="'+s.id+'">'+
+        '<td><b>'+s.id+'</b></td>'+
+        '<td><span class="tag" style="background:'+LEVEL_COLOR[s.level]+'">'+LEVEL[s.level]+'</span></td>'+
+        '<td>'+serves+(s.shared?' <span style="color:#7c3aed">共用</span>':'')+'</td>'+
+        '<td><span class="dot" style="background:'+FAN[f.key].color+'"></span>'+FAN[f.key].label+'</td>'+
+        '<td style="font-variant-numeric:tabular-nums">'+f.speed+' rpm</td>'+
+        '<td><span class="'+(cls==='alarm'?'lv alarm':cls==='warn'?'lv warn':'')+'">'+txt+'</span></td>'+
+        '</tr>';
+    }).join('');
+    $('fanBody').innerHTML = html;
+  }
+
+  // ---------- 渲染：时间轴（一对多逐行对齐） ----------
+  function renderTimeline(){
+    var h = S.history;
+    var fo = S.focus;
+    var isConv = fo.type === 'conv';
+    var sysObj = isConv ? null : SYS_BY_ID[fo.id];
+    var objName = isConv ? CV_BY_ID[fo.id].name : (fo.id+' '+sysObj.name);
+    var rows = [];
+
+    if(isConv){
+      rows.push({kind:'conv', id:fo.id, label:CV_BY_ID[fo.id].name+' 在位', pairSys:null});
+      SYSTEMS.forEach(function(s){
+        if(s.serves.indexOf(fo.id) >= 0){
+          rows.push({kind:'sys', id:s.id, label:s.id+' · '+LEVEL[s.level], pairSys:s.id});
+        }
+      });
+      $('focusBadge').textContent = objName+' · 与 '+(rows.length-1)+' 套除尘同步比对';
+    } else {
+      rows.push({kind:'sys', id:fo.id, label:fo.id+' · '+sysObj.name, pairSys:null});
+      sysObj.serves.forEach(function(cid){
+        rows.push({kind:'conv', id:cid, label:CV_BY_ID[cid].name+' 在位', pairSys:fo.id});
+      });
+      $('focusBadge').textContent = objName+' · 与 '+sysObj.serves.length+' 座转炉同步比对';
+    }
+
+    if(h.length === 0){
+      $('timeline').innerHTML = '';
+      return;
+    }
+
+    var LABEL = 128, TRACK_W = 872, ROW_H = 42, TRACK_H = 26, JUDGE_H = 6, firstY = 22;
+    var n = rows.length, segW = TRACK_W / HISTORY_MAX, offset = HISTORY_MAX - h.length;
+    var lastJudgeY = firstY + (n-1)*ROW_H + TRACK_H + 3;
+    var totalH = lastJudgeY + JUDGE_H + 26;
+    var parts = [];
+
+    // 每行：左侧标签 + 全宽背景轨，行下方细条为该行的联动判定
+    rows.forEach(function(r, ri){
+      var ty = firstY + ri*ROW_H;
+      parts.push('<rect x="'+LABEL+'" y="'+ty+'" width="'+TRACK_W+'" height="'+TRACK_H+'" fill="#f8fafc"/>');
+      parts.push('<text x="6" y="'+(ty+18)+'" font-size="11" font-weight="600" fill="'+(r.kind==='sys'?'#2563eb':'#475569')+'">'+esc(r.label)+'</text>');
+    });
+
+    h.forEach(function(s, i){
+      var x = LABEL + (offset + i)*segW;
+      var w = (segW + 0.6).toFixed(2);
+      rows.forEach(function(r, ri){
+        var ty = firstY + ri*ROW_H;
+        var jy = ty + TRACK_H + 3;
+        var k = r.kind === 'conv' ? s.conv[r.id] : s.sys[r.id];
+        var dict = r.kind === 'conv' ? CONV : FAN;
+        if(!dict[k]) return;
+        parts.push('<rect x="'+x.toFixed(2)+'" y="'+ty+'" width="'+w+'" height="'+TRACK_H+'" fill="'+dict[k].color+'" opacity="0.92"/>');
+        var lv;
+        if(ri === 0){
+          lv = isConv ? worstConvLevel(s, rows) : s.levels[fo.id];
+        } else {
+          lv = isConv ? s.levels[r.pairSys] : s.pairs[r.pairSys+'|'+r.id];
+        }
+        if(lv === 'alarm') parts.push('<rect x="'+x.toFixed(2)+'" y="'+jy+'" width="'+w+'" height="'+JUDGE_H+'" fill="#dc2626"/>');
+        else if(lv === 'warn') parts.push('<rect x="'+x.toFixed(2)+'" y="'+jy+'" width="'+w+'" height="'+JUDGE_H+'" fill="#f59e0b"/>');
+      });
+    });
+
+    var nowX = LABEL + (HISTORY_MAX-0.5)*segW;
+    parts.push('<line x1="'+nowX.toFixed(2)+'" y1="14" x2="'+nowX.toFixed(2)+'" y2="'+(lastJudgeY+JUDGE_H+2)+'" stroke="#2563eb" stroke-width="2"/>');
+
+    // 状态文字：按连续相同状态聚合，仅在段宽足够时绘制
+    rows.forEach(function(r, ri){
+      var ty = firstY + ri*ROW_H;
+      var start = -1, key = null, j;
+      for(j=0;j<=h.length;j++){
+        var k = j < h.length ? (r.kind === 'conv' ? h[j].conv[r.id] : h[j].sys[r.id]) : null;
+        if(j === h.length || k !== key){
+          var dict = r.kind === 'conv' ? CONV : FAN;
+          if(start >= 0 && j-start >= 6 && dict[k]){
+            var cx = LABEL + (offset + start + (j-start)/2)*segW;
+            parts.push('<text x="'+cx.toFixed(2)+'" y="'+(ty+18)+'" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="600">'+dict[k].label+'</text>');
+          }
+          start = j; key = k;
+        }
+      }
+    });
+
+    var tickY = lastJudgeY + JUDGE_H + 17;
+    parts.push('<text x="'+LABEL+'" y="'+tickY+'" font-size="10" fill="#94a3b8">-120s</text>');
+    parts.push('<text x="'+(LABEL+TRACK_W/2)+'" y="'+tickY+'" font-size="10" fill="#94a3b8" text-anchor="middle">-60s</text>');
+    parts.push('<text x="'+(LABEL+TRACK_W)+'" y="'+tickY+'" font-size="10" fill="#94a3b8" text-anchor="end">now</text>');
+
+    var svg = $('timeline');
+    svg.setAttribute('viewBox', '0 0 1000 '+totalH);
+    svg.style.height = totalH+'px';
+    svg.innerHTML = parts.join('');
+  }
+
+  // 聚焦转炉时，主行判定取该炉所有关联系统中最严重者
+  function worstConvLevel(snapshot, rows){
+    var lv = 'ok';
+    for(var i=1;i<rows.length;i++){
+      var x = snapshot.levels[rows[i].pairSys];
+      if(x === 'alarm') return 'alarm';
+      if(x === 'warn') lv = 'warn';
+    }
+    return lv;
+  }
+
+  function renderAlarms(){
+    var box = $('alarmList');
+    if(S.alarms.length === 0){
+      box.innerHTML = '<div class="empty">暂无告警事件</div>';
+    } else {
+      box.innerHTML = S.alarms.map(function(a){
+        var lvText = a.level === 'alarm' ? '严重' : (a.level === 'warn' ? '警告' : '提示');
+        return '<div class="alarm-row"><span class="t">'+a.time+'</span>'+
+               '<span class="lv '+a.level+'">'+lvText+'</span>'+
+               '<span class="msg">'+esc(a.msg)+'</span></div>';
+      }).join('');
+    }
+    $('alarmCount').textContent = S.alarms.length + ' 条';
+  }
+
+  function renderHeader(){
+    var lv = globalLevel();
+    var g = $('globalStatus');
+    g.className = 'pill ' + lv;
+    g.textContent = lv === 'ok' ? '联动正常' : (lv === 'warn' ? '存在偏差' : '联动异常');
+    $('clock').textContent = nowStr();
+  }
+
+  function renderAll(){
+    renderHeader();
+    renderTopology();
+    renderConverters();
+    renderMatrix();
+    renderSystems();
+    renderTimeline();
+    renderAlarms();
+  }
+
+  // ---------- 主循环 ----------
+  function tick(){
+    if(S.paused) return;
+    S.tick++;
+    var ph = effectivePhases();
+    CONVERTERS.forEach(function(c){ S.conv[c.id] = convStateAt(S.tick, ph[c.id]); });
+    SYSTEMS.forEach(stepSystem);
+
+    var stamp = nowStr();
+    var levels = {};
+    SYSTEMS.forEach(function(s){
+      var hs = evaluateRules(s);
+      S.ruleHits[s.id] = hs;
+      var lv = 'ok';
+      Object.keys(hs).forEach(function(k){
+        if(hs[k].level === 'alarm') lv = 'alarm';
+        else if(hs[k].level === 'warn' && lv !== 'alarm') lv = 'warn';
+      });
+      levels[s.id] = lv;
+      pushAlarms(s, hs, stamp);
+    });
+
+    var snapConv = {}, snapSys = {}, snapPairs = {};
+    CONVERTERS.forEach(function(c){ snapConv[c.id] = S.conv[c.id].key; });
+    SYSTEMS.forEach(function(s){
+      snapSys[s.id] = S.fans[s.id].key;
+      s.serves.forEach(function(cid){ snapPairs[s.id+'|'+cid] = pairLevel(s, cid); });
+    });
+    S.history.push({conv:snapConv, sys:snapSys, levels:levels, pairs:snapPairs});
+    if(S.history.length > HISTORY_MAX) S.history.shift();
+
+    renderAll();
+  }
+
+  // ---------- 交互 ----------
+  function focusObj(type, id){
+    S.focus = {type:type, id:id};
+    renderTopology(); renderConverters(); renderMatrix(); renderSystems(); renderTimeline();
+  }
+  function bindFocus(el){
+    el.addEventListener('click', function(e){
+      var node = e.target.closest('[data-type][data-id]');
+      if(!node) return;
+      focusObj(node.getAttribute('data-type'), node.getAttribute('data-id'));
+    });
+  }
+
+  // 统一同步暂停状态与按钮外观，避免重置/注入后画面静止
+  function setPaused(v){
+    S.paused = v;
+    var btn = $('btnPause');
+    btn.textContent = v ? '继续' : '暂停';
+    btn.classList.toggle('primary', !v);
+  }
+
+  // 距离目标系统下一次出现吹炼需求的秒数，用于提示场景何时生效
+  function nextDemandIn(sysId){
+    var sys = SYS_BY_ID[sysId];
+    if(!sys) return null;
+    var best = Infinity;
+    sys.serves.forEach(function(cid){
+      var st = S.conv[cid], t;
+      if(st.key === 'BLOW' || st.key === 'TAP') t = 0;
+      else if(st.key === 'CHARGE') t = st.remain;
+      else t = st.remain + 12; // 待机结束 + 整个装料期
+      if(t < best) best = t;
+    });
+    return best === Infinity ? null : best;
+  }
+
+  function setMode(key){
+    var wasPaused = S.paused;
+    if(wasPaused) setPaused(false); // 注入场景时自动恢复运行，否则按钮看起来"没反应"
+    S.mode = key;
+    ['normal','ogDelay','ogFault','overload','terFault'].forEach(function(k){
+      var btn = $('btn'+k.charAt(0).toUpperCase()+k.slice(1));
+      if(btn) btn.classList.remove('active');
+    });
+    var active = $('btn'+key.charAt(0).toUpperCase()+key.slice(1));
+    if(active) active.classList.add('active');
+    var note = MODES[key].note;
+    if(key !== 'normal'){
+      var watch = key === 'terFault' ? 'TER-A' : 'OG-A';
+      var sec = nextDemandIn(watch);
+      var hint = sec === 0 ? '当前已有转炉处于吹炼/出钢，注入后立即判定。'
+               : (sec === null ? '等待下一次吹炼指令。' : '预计 '+sec+' s 后下一炉进入吹炼，届时触发告警。');
+      note += '<br><span style="color:#991b1b">生效提示：</span>'+hint+
+              (wasPaused ? ' <span style="color:#2563eb">（已从暂停自动恢复运行）</span>' : '');
+    }
+    $('modeNote').innerHTML = note;
+    // 延迟注入须把 OG 共用系统打回停机，否则已运行的风机无法体现"延迟启动"
+    if(key === 'ogDelay' && S.fans['OG-A']){
+      S.fans['OG-A'].key = 'STOP';
+      S.fans['OG-A'].speed = 0;
+      S.fans['OG-A'].delayCnt = 0;
+      S.fans['OG-A'].decel = false;
+    }
+    S.alarms.unshift({time:nowStr(), level:'info',
+      msg:'已注入场景：'+(active ? active.textContent : key) + (wasPaused ? '（已自动恢复运行）' : '')});
+  }
+
+  function reset(){
+    setPaused(false); // 重置必须恢复运行，否则画面定格像"按钮失灵"
+    // 保留当前注入场景，便于从头复看同一故障的首个周期
+    S.tick = 0; S.alarms = []; S.alarmKeys = {}; S.ruleHits = {}; S.history = [];
+    S.focus = {type:'sys', id:'OG-A'}; // 默认展示共用系统的一对多比对
+    var ph = effectivePhases();
+    CONVERTERS.forEach(function(c){ S.conv[c.id] = convStateAt(0, ph[c.id]); });
+    SYSTEMS.forEach(function(s){
+      // 按当前转炉需求初始化，避免冷启动瞬间把真实的"已在吹炼"误判为预启动缺失
+      var d = demandFor(s);
+      var key = 'STOP', speed = 0;
+      if(d.demand === 'high'){ key = 'RUN'; speed = 1200; }
+      else if(d.demand === 'pre'){ key = 'START'; speed = 840; }
+      else if(d.demand === 'low'){ key = 'LOW'; speed = 520; }
+      S.fans[s.id] = {
+        key:key, speed:speed,
+        demand:d, high:d.high, idleCnt:d.idle, idleSec:0, delayCnt:0, faultAt:null, decel:false
+      };
+    });
+    renderAll();
+  }
+
+  bindFocus($('topoSvg'));
+  bindFocus($('convCards'));
+  bindFocus($('matrixBody'));
+  bindFocus($('fanBody'));
+
+  $('btnPause').addEventListener('click', function(){ setPaused(!S.paused); });
+  $('btnReset').addEventListener('click', function(){
+    reset();
+    S.alarms.unshift({time:nowStr(), level:'info', msg:'已重置模拟，保留当前场景'});
+  });
+  $('btnNormal').addEventListener('click', function(){ setMode('normal'); });
+  $('btnOgDelay').addEventListener('click', function(){ setMode('ogDelay'); });
+  $('btnOgFault').addEventListener('click', function(){ setMode('ogFault'); });
+  $('btnOverload').addEventListener('click', function(){ setMode('overload'); });
+  $('btnTerFault').addEventListener('click', function(){ setMode('terFault'); });
+
+  reset();
+  setMode('normal');
+  setInterval(tick, TICK_MS);
+})();
+</script>
+</body>
+</html>
