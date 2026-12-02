@@ -663,11 +663,16 @@
     var totalH = lastJudgeY + JUDGE_H + 26;
     var parts = [];
 
-    // 每行：左侧标签 + 全宽背景轨，行下方细条为该行的联动判定
+    // 每行：左侧标签 + 当前状态文字 + 全宽背景轨，行下方细条为该行的联动判定
+    // 风机状态在启停/升降速中变化频繁，色块聚合文字常无法出现，故在标签区直接标注当前状态
     rows.forEach(function(r, ri){
       var ty = firstY + ri*ROW_H;
       parts.push('<rect x="'+LABEL+'" y="'+ty+'" width="'+TRACK_W+'" height="'+TRACK_H+'" fill="#f8fafc"/>');
-      parts.push('<text x="6" y="'+(ty+18)+'" font-size="11" font-weight="600" fill="'+(r.kind==='sys'?'#2563eb':'#475569')+'">'+esc(r.label)+'</text>');
+      var curKey = r.kind === 'conv' ? S.conv[r.id].key : S.fans[r.id].key;
+      var curDict = r.kind === 'conv' ? CONV : FAN;
+      var cur = curDict[curKey] || {label:'—', color:'#94a3b8'};
+      parts.push('<text x="6" y="'+(ty+15)+'" font-size="10" font-weight="600" fill="'+(r.kind==='sys'?'#2563eb':'#475569')+'">'+esc(r.label)+'</text>');
+      parts.push('<text x="6" y="'+(ty+29)+'" font-size="10" font-weight="700" fill="'+cur.color+'">当前：'+cur.label+'</text>');
     });
 
     h.forEach(function(s, i){
